@@ -53,14 +53,14 @@ window.MapProviders.naver = function createNaverMap(el, opts) {
     });
     N.Event.addListener(map, "click", () => info.close());
 
-    function openPopup(o) {
+    function openPopup(o, focusId) {
       const wrap = document.createElement("div");
       wrap.className = "kpop";
       const close = document.createElement("button");
       close.type = "button"; close.className = "kpop-close"; close.textContent = "×";
       close.setAttribute("aria-label", "닫기");
       close.onclick = () => info.close();
-      wrap.append(close, opts.popupContent(o.item));
+      wrap.append(close, opts.popupContent(o.item, focusId));
       info.setContent(wrap);
       info.open(map, o.marker);
     }
@@ -80,19 +80,26 @@ window.MapProviders.naver = function createNaverMap(el, opts) {
         markers.forEach(({ marker }) => marker.setMap(null));
         markers = new Map();
         for (const it of items) {
-          const dot = document.createElement("div");
           const mk = it.mk || (it.isNew ? "new" : "old");
+          const size = mk === "new" ? 18 : mk === "old" ? 13 : 12;
+          const dot = document.createElement("div");
           dot.className = `kdot ${mk}`;
           dot.style.setProperty("--c", it.color);
-          const size = mk === "new" ? 18 : mk === "old" ? 13 : 12;
+          let content = dot;
+          if (it.count > 1) { // 같은 건물 여러 곳: 점 + 개수
+            content = document.createElement("div");
+            content.className = "kgrp";
+            const cnt = document.createElement("span"); cnt.className = "kcnt"; cnt.textContent = it.count;
+            content.append(dot, cnt);
+          }
           const marker = new N.Marker({
-            map, position: LL({ lat: it.y, lng: it.x }), title: it.n,
-            icon: { content: dot, anchor: new N.Point(size / 2, size / 2) },
-            zIndex: it.isNew ? 200 : 100,
+            map, position: LL({ lat: it.y, lng: it.x }), title: it.count > 1 ? `${it.n} 외 ${it.count - 1}곳` : it.n,
+            icon: { content, anchor: new N.Point(size / 2, size / 2) },
+            zIndex: (it.isNew ? 200 : 100) + (it.count > 1 ? 50 : 0),
           });
           const o = { marker, item: it };
           N.Event.addListener(marker, "click", () => { openPopup(o); onClick(it.id); });
-          markers.set(it.id, o);
+          for (const m of it.members || [it]) markers.set(m.id, o); // 묶인 병의원 모두 이 마커로 찾아감
         }
       },
       focus(id) {
@@ -100,7 +107,7 @@ window.MapProviders.naver = function createNaverMap(el, opts) {
         if (!o) return;
         if (map.getZoom() < 16) map.setZoom(16, false);
         map.panTo(LL({ lat: o.item.y, lng: o.item.x }));
-        openPopup(o);
+        openPopup(o, id);
       },
     };
   }

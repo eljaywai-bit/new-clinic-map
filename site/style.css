@@ -170,6 +170,27 @@ body[data-mode="new"] .lg-all, body[data-mode="all"] .lg-new { display: none; }
 .pop .links { display: flex; gap: 10px; margin-top: 6px; }
 .pop a { color: #1c7ed6; text-decoration: none; font-weight: 600; }
 
+/* 같은 건물 여러 곳 팝업 */
+.pop.group .s { margin-bottom: 4px; }
+.pop-list { list-style: none; margin: 0 -14px; padding: 0; max-height: 220px; overflow-y: auto; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.pop-list li { padding: 7px 14px; border-top: 1px solid #f0f2f5; }
+.pop-list li:first-child { border-top: 0; }
+.pop-list li.on { background: #fff4e6; }
+.pop-list li.is-old .pl-name { font-weight: 600; color: #475467; }
+.pl-name { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--ink); text-align: left; cursor: pointer; }
+.pl-name .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; }
+.pl-sub { margin: 1px 0 0 15px; font-size: 12px; color: var(--sub); }
+.pl-sub a { white-space: nowrap; }
+.badge-new { flex: none; font-size: 10px; font-weight: 800; color: #fff; background: #f76707; border-radius: 4px; padding: 0 4px; }
+
+/* 같은 건물 묶음 마커: 점 + 개수 */
+.kgrp { position: relative; cursor: pointer; }
+.kcnt {
+  position: absolute; top: -9px; right: -11px; min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: 8px; background: #1d2430; color: #fff; font-size: 10px; font-weight: 700;
+  line-height: 16px; text-align: center; border: 1.5px solid #fff; box-sizing: border-box; pointer-events: none;
+}
+
 /* 카카오맵 마커·팝업 */
 .kdot { border-radius: 50%; cursor: pointer; background: var(--c); }
 .kdot.new { width: 18px; height: 18px; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
@@ -188,6 +209,7 @@ body[data-mode="new"] .lg-all, body[data-mode="all"] .lg-new { display: none; }
 
 @media (max-width: 600px) {
   .top { padding: 0 12px; gap: 8px; }
+  .pop-list { max-height: 150px; }
   .top h1 { font-size: 15px; }
   .controls { gap: 6px; }
   .controls .lbl { display: none; }

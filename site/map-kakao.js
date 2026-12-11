@@ -38,7 +38,7 @@ window.MapProviders.kakao = function createKakaoMap(el, opts) {
     function closePopup() { if (popup) { popup.setMap(null); popup = null; } }
     K.event.addListener(map, "click", closePopup);
 
-    function openPopup(item) {
+    function openPopup(item, focusId) {
       closePopup();
       const wrap = document.createElement("div");
       wrap.className = "kpop";
@@ -46,7 +46,7 @@ window.MapProviders.kakao = function createKakaoMap(el, opts) {
       close.type = "button"; close.className = "kpop-close"; close.textContent = "×";
       close.setAttribute("aria-label", "닫기");
       close.onclick = closePopup;
-      wrap.append(close, opts.popupContent(item));
+      wrap.append(close, opts.popupContent(item, focusId));
       popup = new K.CustomOverlay({ content: wrap, position: LL({ lat: item.y, lng: item.x }), yAnchor: 1, zIndex: 10, clickable: true });
       popup.setMap(map);
     }
@@ -72,14 +72,21 @@ window.MapProviders.kakao = function createKakaoMap(el, opts) {
           const dot = document.createElement("div");
           dot.className = `kdot ${it.mk || (it.isNew ? "new" : "old")}`;
           dot.style.setProperty("--c", it.color);
-          dot.title = it.n;
-          dot.addEventListener("click", (e) => { e.stopPropagation(); openPopup(it); onClick(it.id); });
+          let content = dot;
+          if (it.count > 1) { // 같은 건물 여러 곳: 점 + 개수
+            content = document.createElement("div");
+            content.className = "kgrp";
+            const cnt = document.createElement("span"); cnt.className = "kcnt"; cnt.textContent = it.count;
+            content.append(dot, cnt);
+          }
+          content.title = it.count > 1 ? `${it.n} 외 ${it.count - 1}곳` : it.n;
+          content.addEventListener("click", (e) => { e.stopPropagation(); openPopup(it); onClick(it.id); });
           const ov = new K.CustomOverlay({
-            content: dot, position: LL({ lat: it.y, lng: it.x }),
-            xAnchor: 0.5, yAnchor: 0.5, zIndex: it.isNew ? 2 : 1, clickable: true,
+            content, position: LL({ lat: it.y, lng: it.x }),
+            xAnchor: 0.5, yAnchor: 0.5, zIndex: (it.isNew ? 2 : 1) + (it.count > 1 ? 1 : 0), clickable: true,
           });
           ov.setMap(map);
-          overlays.set(it.id, { ov, item: it });
+          for (const m of it.members || [it]) overlays.set(m.id, { ov, item: it });
         }
       },
       focus(id) {
@@ -87,7 +94,7 @@ window.MapProviders.kakao = function createKakaoMap(el, opts) {
         if (!o) return;
         if (map.getLevel() > 3) map.setLevel(3);
         map.panTo(LL({ lat: o.item.y, lng: o.item.x }));
-        openPopup(o.item);
+        openPopup(o.item, id);
       },
     };
   }

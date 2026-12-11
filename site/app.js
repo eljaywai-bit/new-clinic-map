@@ -74,7 +74,7 @@
   // ---------- 지도 (config.js 의 mapProvider 로 선택) ----------
   const CFG = window.APP_CONFIG || {};
   let mapApi = null;
-  const mapOpts = { center: DEFAULT_CENTER, kakaoJsKey: CFG.kakaoJsKey, naverClientId: CFG.naverClientId, popupContent: (it) => popupNode(it) };
+  const mapOpts = { center: DEFAULT_CENTER, kakaoJsKey: CFG.kakaoJsKey, naverClientId: CFG.naverClientId, popupContent: (it, focusId) => popupNode(it, focusId) };
 
   function withTimeout(p, ms) {
     return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("지도 로딩 시간 초과")), ms))]);
@@ -93,7 +93,8 @@
   }
 
   // ---------- 팝업 내용 (지도 회사와 무관) ----------
-  function popupNode(it) {
+  function popupNode(it, focusId) {
+    if (it.members) return groupPopupNode(it, focusId);
     const box = document.createElement("div");
     box.className = "pop";
     const t = document.createElement("div"); t.className = "t"; t.textContent = it.n;
@@ -116,6 +117,52 @@
     route.addEventListener("click", () => track("route", "길찾기"));
     links.append(route);
     box.append(t, s, a, links);
+    return box;
+  }
+
+  // 같은 건물 여러 곳: 목록형 팝업 (이름을 누르면 아래 목록에서 해당 병의원 강조)
+  function groupPopupNode(g, focusId) {
+    const box = document.createElement("div");
+    box.className = "pop group";
+    const t = document.createElement("div"); t.className = "t";
+    t.textContent = `이 건물 ${g.count}곳`;
+    const a = document.createElement("div"); a.className = "s"; a.textContent = g.a.split(",")[0]; // 층 정보는 각 줄에
+    const ul = document.createElement("ul"); ul.className = "pop-list";
+    let focusEl = null;
+    for (const it of g.members) {
+      const li = document.createElement("li");
+      if (it.mk === "old") li.classList.add("is-old");
+      if (it.id === focusId) { li.classList.add("on"); focusEl = li; }
+      const nm = document.createElement("button"); nm.type = "button"; nm.className = "pl-name";
+      const dot = document.createElement("span"); dot.className = "dot"; dot.style.background = it.color;
+      nm.append(dot, it.n);
+      if (it.isNew) { const b = document.createElement("span"); b.className = "badge-new"; b.textContent = "NEW"; nm.append(b); }
+      nm.addEventListener("click", () => {
+        ul.querySelector(".on")?.classList.remove("on"); li.classList.add("on");
+        highlight(it.id, true); track("group-item", "같은 건물 목록에서 선택");
+      });
+      const sub = document.createElement("div"); sub.className = "pl-sub";
+      const when = it.date ? ` · ${ago(it.date)}` : "";
+      const floor = (it.a.split(",").slice(1).join(",").match(/(지하\s*)?\d+(\s*[~,·-]\s*\d+)*\s*층/) || [""])[0].replace(/\s+/g, "");
+      sub.append(`${it.s}${floor ? ` · ${floor}` : ""}${when}`);
+      if (it.p) {
+        const tel = document.createElement("a"); tel.href = `tel:${it.p.replace(/[^0-9+]/g, "")}`; tel.textContent = `☎ ${it.p}`;
+        tel.addEventListener("click", () => track("call", "전화 걸기"));
+        sub.append(" · ", tel);
+      }
+      li.append(nm, sub);
+      ul.append(li);
+    }
+    const links = document.createElement("div"); links.className = "links";
+    const route = document.createElement("a");
+    route.href = (mapApi?.name || CFG.mapProvider) === "naver"
+      ? `https://map.naver.com/p/search/${encodeURIComponent(g.a)}`
+      : `https://map.kakao.com/link/to/${encodeURIComponent(g.a)},${g.y},${g.x}`;
+    route.target = "_blank"; route.rel = "noopener"; route.textContent = "길찾기";
+    route.addEventListener("click", () => track("route", "길찾기"));
+    links.append(route);
+    box.append(t, a, ul, links);
+    if (focusEl) requestAnimationFrame(() => focusEl.scrollIntoView({ block: "nearest" }));
     return box;
   }
 
@@ -178,8 +225,20 @@
     // 지도 마커: 전체 탭은 가까운 곳부터 최대 MAX_MARKERS 개 (신규가 위에 그려지도록 순서 정렬)
     const forMap = mode === "all" ? [...near].sort(byDist).slice(0, MAX_MARKERS) : near;
     const order = { old: 0, normal: 1, new: 2 };
-    forMap.sort((a, b) => order[a.mk] - order[b.mk]);
-    mapApi.setMarkers(forMap, (id) => { highlight(id, true); track("marker-click", "지도 마커 클릭"); });
+    // 같은 건물(좌표가 같은 곳)은 마커 하나로 묶고 개수를 표시
+    const spots = new Map();
+    for (const it of forMap) {
+      const k = `${it.y.toFixed(5)},${it.x.toFixed(5)}`;
+      if (!spots.has(k)) spots.set(k, []);
+      spots.get(k).push(it);
+    }
+    const markersData = [...spots.values()].map((ms) => {
+      if (ms.length === 1) return ms[0];
+      ms.sort((a, b) => order[b.mk] - order[a.mk] || (b.date || 0) - (a.date || 0) || a.n.localeCompare(b.n, "ko"));
+      return { ...ms[0], members: ms, count: ms.length };
+    });
+    markersData.sort((a, b) => order[a.mk] - order[b.mk]);
+    mapApi.setMarkers(markersData, (id) => { highlight(id, true); track("marker-click", "지도 마커 클릭"); });
 
     // 요약
     summaryEl.innerHTML = "";

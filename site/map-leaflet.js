@@ -34,18 +34,34 @@ window.MapProviders.leaflet = function createLeafletMap(el, opts) {
     setMarkers(items, onClick) {
       oldLayer.clearLayers(); newLayer.clearLayers(); markers = new Map();
       for (const it of items) {
-        const m = L.circleMarker([it.y, it.x], it.mk === "normal" ? styleNormal(it.color) : it.isNew ? styleNew(it.color) : styleOld(it.color))
-          .bindPopup(() => opts.popupContent(it), { maxWidth: 260 })
-          .on("click", () => onClick(it.id));
+        let m;
+        if (it.count > 1) { // 같은 건물 여러 곳: 점 + 개수
+          const mk = it.mk || (it.isNew ? "new" : "old");
+          const size = mk === "new" ? 18 : mk === "old" ? 13 : 12;
+          m = L.marker([it.y, it.x], {
+            icon: L.divIcon({
+              className: "",
+              html: `<div class="kgrp"><div class="kdot ${mk}" style="--c:${it.color}"></div><span class="kcnt">${it.count}</span></div>`,
+              iconSize: [size, size], iconAnchor: [size / 2, size / 2],
+            }),
+            zIndexOffset: 500,
+          });
+        } else {
+          m = L.circleMarker([it.y, it.x], it.mk === "normal" ? styleNormal(it.color) : it.isNew ? styleNew(it.color) : styleOld(it.color));
+        }
+        m.bindPopup(() => opts.popupContent(it, m._focusId), { maxWidth: 280, autoPanPaddingTopLeft: [10, 70] })
+          .on("click", () => { m._focusId = null; onClick(it.id); });
         (it.isNew ? newLayer : oldLayer).addLayer(m);
-        markers.set(it.id, m);
+        for (const x of it.members || [it]) markers.set(x.id, m);
       }
     },
     focus(id) {
       const m = markers.get(id);
       if (!m) return;
       map.setView(m.getLatLng(), Math.max(map.getZoom(), 16));
-      m.openPopup();
+      m._focusId = id;
+      m.closePopup(); m.openPopup();
+      m._focusId = null;
     },
   });
 };

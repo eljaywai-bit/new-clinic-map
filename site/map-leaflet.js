@@ -27,6 +27,7 @@ window.MapProviders.leaflet = function createLeafletMap(el, opts) {
     getCenter() { const c = map.getCenter(); return { lat: c.lat, lng: c.lng }; },
     setRadius(center, radius) { circle.setLatLng([center.lat, center.lng]).setRadius(radius); },
     fitRadius(center, radius, padBottom = 0) {
+      circle.setLatLng([center.lat, center.lng]).setRadius(radius); // 원을 먼저 옮겨야 새 위치로 맞춰짐
       map.fitBounds(circle.getBounds(), { paddingTopLeft: [10, 10], paddingBottomRight: [10, 10 + padBottom] });
     },
     setMe(pos) { me.setLatLng([pos.lat, pos.lng]).addTo(map); },

@@ -71,6 +71,7 @@ window.MapProviders.naver = function createNaverMap(el, opts) {
       getCenter() { const c = map.getCenter(); return { lat: c.lat(), lng: c.lng() }; },
       setRadius(center, radius) { circle.setCenter(LL(center)); circle.setRadius(radius); },
       fitRadius(center, radius, padBottom = 0) {
+        circle.setCenter(LL(center)); circle.setRadius(radius); // 원을 먼저 옮겨야 새 위치로 맞춰짐
         map.fitBounds(circle.getBounds(), { top: 10, right: 10, bottom: 10 + padBottom, left: 10 });
       },
       setMe(pos) { me.setPosition(LL(pos)); me.setMap(map); },

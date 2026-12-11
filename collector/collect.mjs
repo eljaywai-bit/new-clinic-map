@@ -1,5 +1,7 @@
 // 건강보험심사평가원 병원정보서비스(getHospBasisList)에서 전국 병의원을 받아
-// 최근 개원한 곳만 추려 site/data/clinics.json 으로 저장합니다.
+//  - cache/all.json        : 전국 전체 (지역 타일·이름 검색 생성용, 저장소에는 올리지 않음)
+//  - site/data/clinics.json : 최근 개원한 곳만 (신규 개원 탭용)
+// 으로 저장합니다. 타일·검색 파일은 build-tiles.mjs 가 cache/all.json 으로 만듭니다.
 //
 // 사용법:  HIRA_SERVICE_KEY=발급받은_일반인증키(Decoding) node collector/collect.mjs
 //
@@ -11,6 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = resolve(ROOT, "site/data/clinics.json");
+const ALL = resolve(ROOT, "cache/all.json");
 
 const ENDPOINT =
   process.env.HIRA_ENDPOINT || // 테스트용
@@ -111,12 +114,14 @@ function toItem(it, clName) {
 }
 
 async function loadPrevious() {
-  try {
-    const prev = JSON.parse(await readFile(OUT, "utf8"));
-    return prev.sample ? [] : prev.items || [];
-  } catch {
-    return [];
+  // 1순위: 지난번 전국 전체 스냅샷, 없으면 최근 개원 파일이라도
+  for (const f of [ALL, OUT]) {
+    try {
+      const prev = JSON.parse(await readFile(f, "utf8"));
+      if (!prev.sample && prev.items?.length) return prev.items;
+    } catch {}
   }
+  return [];
 }
 
 async function main() {
@@ -145,9 +150,7 @@ async function main() {
           if (items.length === 0) break;
           job.got += items.length;
           for (const it of items) {
-            const estb = Number(it.estbDd);
-            if (!estb || estb < cutoffYmd || estb > todayYmd) continue;
-            const item = toItem(it, job.clName);
+            const item = toItem(it, job.clName); // 전국 전체를 모두 보관
             if (item) job.items.push(item);
           }
           console.log(`[${job.clName}] ${job.got}/${job.total}`);
@@ -165,18 +168,23 @@ async function main() {
   const failed = jobs.filter((j) => !j.done);
   if (failed.length === jobs.length) throw new Error("모든 종별 수집 실패. 기존 데이터를 유지합니다.");
   const prev = failed.length ? await loadPrevious() : [];
-  const out = [];
+  const all = [];
   const seen = new Set();
-  const push = (it) => { if (!seen.has(it.id)) { seen.add(it.id); out.push(it); } };
+  const push = (it) => { if (!seen.has(it.id)) { seen.add(it.id); all.push(it); } };
   for (const job of jobs) {
     job.items.forEach(push);
     if (!job.done) {
       // 이번에 받은 부분 + 이전 데이터 중 같은 종별
-      prev.filter((it) => it.t === job.clName && it.d >= cutoffYmd).forEach(push);
+      prev.filter((it) => it.t === job.clName).forEach(push);
     }
   }
 
   const scanned = jobs.reduce((s, j) => s + j.got, 0);
+  await mkdir(dirname(ALL), { recursive: true });
+  await writeFile(ALL, JSON.stringify({ updatedAt: now.toISOString(), count: all.length, items: all }));
+  console.log(`전국 전체 ${all.length}곳 → ${ALL}`);
+
+  const out = all.filter((it) => it.d >= cutoffYmd && it.d <= todayYmd);
   out.sort((a, b) => b.d - a.d);
   const payload = {
     updatedAt: now.toISOString(),

@@ -26,6 +26,13 @@ jobs:
         with:
           node-version: 22
 
+      - name: 전국 병의원 스냅샷 불러오기 (이전 실행 캐시)
+        uses: actions/cache/restore@v4
+        with:
+          path: cache
+          key: hira-all-${{ github.run_id }}
+          restore-keys: hira-all-
+
       - name: 병의원 데이터 수집
         if: github.event_name != 'push'
         env:
@@ -43,6 +50,16 @@ jobs:
             git pull --rebase origin main
             git push
           fi
+
+      - name: 전국 병의원 스냅샷 저장 (다음 실행용 캐시)
+        if: github.event_name != 'push'
+        uses: actions/cache/save@v4
+        with:
+          path: cache
+          key: hira-all-${{ github.run_id }}
+
+      - name: 전국 검색용 지역별 파일 만들기
+        run: node collector/build-tiles.mjs
 
       - name: 파일 버전 꼬리표 (브라우저 캐시 방지)
         run: sed -i "s/__V__/${GITHUB_SHA::7}-$(date +%s)/g" site/index.html

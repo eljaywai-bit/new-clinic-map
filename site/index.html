@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>우리동네 신규 개원 병의원</title>
+  <title>우리동네 병의원</title>
+  <meta name="description" content="내 주변 병의원과 새로 개원한 병의원을 지도로 찾아보세요." />
   <meta name="theme-color" content="#ffffff" />
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
@@ -11,7 +12,7 @@
 </head>
 <body>
   <header class="top">
-    <h1>우리동네 <em>신규 개원</em> 병의원</h1>
+    <h1>우리동네 <em>병의원</em></h1>
     <div class="controls">
       <label><span class="lbl">반경</span>
         <select id="radius">
@@ -28,6 +29,17 @@
       </label>
     </div>
   </header>
+
+  <div class="toolbar">
+    <div class="seg mode" id="mode" role="tablist" aria-label="보기">
+      <button type="button" data-mode="new" class="on">신규 개원</button>
+      <button type="button" data-mode="all">전체 병의원</button>
+    </div>
+    <div class="search">
+      <input id="q" type="search" placeholder="🔍 전국 병의원 이름 검색" autocomplete="off" enterkeyhint="search" aria-label="전국 병의원 이름 검색" />
+      <ol id="search-results" class="search-results" hidden></ol>
+    </div>
+  </div>
 
   <nav class="filters" aria-label="필터">
     <div class="seg" id="period" role="group" aria-label="개원 기간">
@@ -46,8 +58,9 @@
         <button id="btn-me" type="button" title="내 위치로">◎ 내 위치</button>
       </div>
       <div class="legend" aria-hidden="true">
-        <span><i class="dot new"></i>3개월 이내</span>
-        <span><i class="dot old"></i>3개월 이후</span>
+        <span><i class="dot new"></i>3개월 이내 개원</span>
+        <span class="lg-new"><i class="dot old"></i>3개월 이후</span>
+        <span class="lg-all"><i class="dot normal"></i>그 외</span>
       </div>
     </section>
 

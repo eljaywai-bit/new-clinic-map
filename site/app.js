@@ -3,7 +3,10 @@
 
   const DEFAULT_CENTER = { lat: 37.5663, lng: 126.9779, label: "서울시청" };
   const NEW_MONTHS = 3;   // 이 기간 이내 = 신규 (진하게)
-  const SHOW_MONTHS = 12; // 이 기간이 지나면 표시 안 함
+  const SHOW_MONTHS = 12; // 신규 개원 탭: 이 기간이 지나면 표시 안 함
+  const TILE_DEG = 0.05;  // 전체 병의원 타일 크기 (collector/build-tiles.mjs 와 같아야 함)
+  const MAX_MARKERS = 600; // 전체 탭: 지도에 그리는 최대 마커 수 (가까운 순)
+  const LIST_PAGE = 100;   // 목록 한 번에 보여줄 개수
 
   const $ = (id) => document.getElementById(id);
   const radiusSel = $("radius");
@@ -12,11 +15,17 @@
   const summaryEl = $("summary");
   const noticeEl = $("notice");
 
-  let data = [];
-  let center = null;      // 검색 기준점
-  let myPos = null;       // 실제 내 위치(있을 때만)
+  let mode = "new";        // "new" = 신규 개원, "all" = 전체 병의원
+  let recent = [];         // 신규 개원 데이터
+  let recentJson = null;
+  let allMeta = null;      // 전체 데이터 준비 여부
+  const tiles = new Map(); // 타일키 → 기관 목록 (불러온 것만)
+  let center = null;       // 검색 기준점
+  let myPos = null;        // 실제 내 위치(있을 때만)
   let activeId = null;
-  let periodMonths = 12;  // 개원 기간 필터
+  let periodMonths = 12;   // 개원 기간 필터 (신규 탭)
+  let listLimit = LIST_PAGE;
+  let renderToken = 0;
   const { GROUPS, classify } = window.Classify;
   const GROUP_BY_ID = Object.fromEntries(GROUPS.map((g) => [g.id, g]));
   const groupOn = new Set(GROUPS.map((g) => g.id)); // 진료과 필터
@@ -32,14 +41,26 @@
   const monthsAgo = (m) => { const d = new Date(today); d.setMonth(d.getMonth() - m); return d; };
   const NEW_CUTOFF = monthsAgo(NEW_MONTHS);
   const SHOW_CUTOFF = monthsAgo(SHOW_MONTHS);
-  const parseYmd = (n) => { const s = String(n); return new Date(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8)); };
+  const parseYmd = (n) => { const s = String(n || ""); return s.length === 8 ? new Date(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8)) : null; };
   const fmtDate = (d) => `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, "0")}.${String(d.getDate()).padStart(2, "0")}`;
   function ago(d) {
     const days = Math.round((today - d) / 86400000);
     if (days <= 0) return "오늘 개원";
     if (days < 31) return `${days}일 전 개원`;
-    return `${Math.floor(days / 30.44)}개월 전 개원`;
+    if (days < 366) return `${Math.floor(days / 30.44)}개월 전 개원`;
+    return `${d.getFullYear()}년 개원`;
   }
+
+  // 원본 기관 → 화면용 (날짜·진료과·색·마커 모양)
+  function prepare(it) {
+    const date = parseYmd(it.d);
+    const { g, s } = classify(it.n, it.t);
+    const isNew = !!date && date >= NEW_CUTOFF && date <= today;
+    const recentOpen = !!date && date >= SHOW_CUTOFF;
+    // 신규 탭: 3개월 이내 진하게 / 이후 연하게, 전체 탭: 3개월 이내 진하게 / 나머지 보통
+    return { ...it, date, isNew, recentOpen, g, s, color: GROUP_BY_ID[g].color };
+  }
+  const markStyle = (it) => (it.isNew ? "new" : mode === "new" ? "old" : "normal");
 
   // ---------- 거리 ----------
   function distance(a, b) {
@@ -77,7 +98,8 @@
     box.className = "pop";
     const t = document.createElement("div"); t.className = "t"; t.textContent = it.n;
     const s = document.createElement("div"); s.className = "s";
-    s.textContent = `${it.s}${it.s === it.t ? "" : ` · ${it.t}`} · ${fmtDate(it.date)} 개원 (${ago(it.date)})`;
+    const when = it.date ? ` · ${fmtDate(it.date)} 개원${it.recentOpen ? ` (${ago(it.date)})` : ""}` : "";
+    s.textContent = `${it.s}${it.s === it.t ? "" : ` · ${it.t}`}${when}`;
     const a = document.createElement("div"); a.textContent = it.a;
     const links = document.createElement("div"); links.className = "links";
     if (it.p) {
@@ -97,59 +119,127 @@
     return box;
   }
 
+  // ---------- 전체 병의원: 타일 불러오기 ----------
+  const tileKey = (lat, lng) => `${Math.floor(lat / TILE_DEG)}_${Math.floor(lng / TILE_DEG)}`;
+  function tilesAround(c, radius) {
+    const dLat = radius / 111320, dLng = radius / (111320 * Math.cos((c.lat * Math.PI) / 180));
+    const keys = [];
+    for (let a = Math.floor((c.lat - dLat) / TILE_DEG); a <= Math.floor((c.lat + dLat) / TILE_DEG); a++)
+      for (let b = Math.floor((c.lng - dLng) / TILE_DEG); b <= Math.floor((c.lng + dLng) / TILE_DEG); b++) keys.push(`${a}_${b}`);
+    return keys;
+  }
+  function loadTile(k) {
+    if (tiles.has(k)) return tiles.get(k);
+    const p = fetch(`data/all/${k}.json?v=${encodeURIComponent(allMeta?.updatedAt || "")}`)
+      .then((r) => (r.ok ? r.json() : { rows: [] })) // 바다·산 등 병원 없는 칸은 파일이 없음
+      .catch(() => ({ rows: [] }))
+      .then(({ rows }) => {
+        const list = rows.map(([n, t, a, p, d, y, x], i) => prepare({ id: `${k}:${i}`, n, t, a, p, d, y, x }));
+        tiles.set(k, list);
+        return list;
+      });
+    tiles.set(k, p);
+    return p;
+  }
+
   // ---------- 렌더 ----------
-  function render() {
+  async function render() {
     if (!center) return;
+    const token = ++renderToken;
     const radius = Number(radiusSel.value);
     mapApi.setRadius(center, radius);
 
-    // 반경 + 기간으로 1차 필터 → 진료과별 개수 집계 → 진료과 필터
-    const since = monthsAgo(periodMonths);
+    let source;
+    if (mode === "new") {
+      const since = monthsAgo(periodMonths);
+      source = recent.filter((it) => it.date >= since);
+    } else {
+      if (!allMeta?.available) return renderUnavailable();
+      summaryEl.textContent = "주변 병의원을 불러오는 중…";
+      const lists = await Promise.all(tilesAround(center, radius).map(loadTile));
+      if (token !== renderToken) return; // 그사이 다른 검색이 시작됨
+      source = lists.flat();
+    }
+
+    // 반경으로 거르고 → 진료과별 개수 집계 → 진료과 필터
     const counts = Object.fromEntries(GROUPS.map((g) => [g.id, 0]));
     const near = [];
-    for (const it of data) {
-      if (it.date < since) continue;
+    for (const it of source) {
       const dist = distance(center, { lat: it.y, lng: it.x });
       if (dist > radius) continue;
       counts[it.g]++;
-      if (groupOn.has(it.g)) near.push({ ...it, dist });
+      if (groupOn.has(it.g)) near.push({ ...it, dist, mk: markStyle(it) });
     }
     updateChips(counts);
     const byDist = (a, b) => a.dist - b.dist;
-    const byDate = (a, b) => b.date - a.date || a.dist - b.dist;
+    const byDate = (a, b) => (b.date || 0) - (a.date || 0) || a.dist - b.dist;
     const sorter = sortSel.value === "date" ? byDate : byDist;
-    const fresh = near.filter((i) => i.isNew).sort(sorter);
-    const older = near.filter((i) => !i.isNew).sort(sorter);
 
-    // 지도 마커 (오래된 것 먼저 → 신규가 위에 그려짐)
-    mapApi.setMarkers([...older, ...fresh], (id) => { highlight(id, true); track("marker-click", "지도 마커 클릭"); });
+    // 지도 마커: 전체 탭은 가까운 곳부터 최대 MAX_MARKERS 개 (신규가 위에 그려지도록 순서 정렬)
+    const forMap = mode === "all" ? [...near].sort(byDist).slice(0, MAX_MARKERS) : near;
+    const order = { old: 0, normal: 1, new: 2 };
+    forMap.sort((a, b) => order[a.mk] - order[b.mk]);
+    mapApi.setMarkers(forMap, (id) => { highlight(id, true); track("marker-click", "지도 마커 클릭"); });
 
-    // 목록
+    // 요약
     summaryEl.innerHTML = "";
     const label = center === myPos ? "내 위치" : "선택한 지역";
-    summaryEl.append(
-      `${label} ${radius / 1000}km · ${periodMonths}개월 이내 `, strong(`${near.length}곳`),
-      ` (신규 `, strong(`${fresh.length}`, "n"), `)`
-    );
+    const freshCount = near.filter((i) => i.isNew).length;
+    if (mode === "new") {
+      summaryEl.append(`${label} ${radius / 1000}km · ${periodMonths}개월 이내 `, strong(`${near.length}곳`),
+        ` (신규 `, strong(`${freshCount}`, "n"), `)`);
+    } else {
+      summaryEl.append(`${label} ${radius / 1000}km · 병의원 `, strong(`${near.length}곳`),
+        ` (최근 3개월 개원 `, strong(`${freshCount}`, "n"), `)`);
+      if (near.length > MAX_MARKERS) summaryEl.append(` · 지도에는 가까운 ${MAX_MARKERS}곳`);
+    }
 
+    // 목록
     listEl.innerHTML = "";
     if (!near.length) {
       const li = document.createElement("li");
       li.className = "empty";
-      li.textContent = groupOn.size
-        ? `최근 ${periodMonths}개월 안에 개원한 곳이 없어요. 반경이나 기간을 넓혀 보세요.`
-        : "진료과를 하나 이상 선택해 주세요.";
+      li.textContent = !groupOn.size ? "진료과를 하나 이상 선택해 주세요."
+        : mode === "new" ? `최근 ${periodMonths}개월 안에 개원한 곳이 없어요. 반경이나 기간을 넓혀 보세요.`
+        : "이 반경에는 병의원이 없어요. 반경을 넓혀 보세요.";
       listEl.append(li);
       return;
     }
-    fresh.forEach((it) => listEl.append(itemNode(it)));
-    if (older.length) {
-      const d = document.createElement("li");
-      d.className = "divider";
-      d.textContent = `개원 3~${periodMonths}개월 (${older.length})`;
-      listEl.append(d);
-      older.forEach((it) => listEl.append(itemNode(it)));
+    if (mode === "new") {
+      const fresh = near.filter((i) => i.isNew).sort(sorter);
+      const older = near.filter((i) => !i.isNew).sort(sorter);
+      fresh.forEach((it) => listEl.append(itemNode(it)));
+      if (older.length) {
+        const d = document.createElement("li");
+        d.className = "divider";
+        d.textContent = `개원 3~${periodMonths}개월 (${older.length})`;
+        listEl.append(d);
+        older.forEach((it) => listEl.append(itemNode(it)));
+      }
+    } else {
+      const sorted = near.sort(sorter);
+      sorted.slice(0, listLimit).forEach((it) => listEl.append(itemNode(it)));
+      if (sorted.length > listLimit) {
+        const li = document.createElement("li");
+        const more = document.createElement("button");
+        more.type = "button"; more.className = "more";
+        more.textContent = `더 보기 (${sorted.length - listLimit}곳 남음)`;
+        more.onclick = () => { listLimit += LIST_PAGE; render(); };
+        li.append(more);
+        listEl.append(li);
+      }
     }
+  }
+
+  function renderUnavailable() {
+    mapApi.setMarkers([], () => {});
+    updateChips(Object.fromEntries(GROUPS.map((g) => [g.id, 0])));
+    summaryEl.textContent = "전체 병의원 데이터를 준비하고 있어요.";
+    listEl.innerHTML = "";
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = "전체 병의원 데이터는 다음 데이터 갱신 후 이용할 수 있어요. 신규 개원 탭은 지금 이용할 수 있습니다.";
+    listEl.append(li);
   }
 
   function tag(text) { const t = document.createElement("span"); t.className = "tag"; t.textContent = text; return t; }
@@ -157,7 +247,7 @@
 
   function itemNode(it) {
     const li = document.createElement("li");
-    li.className = `item ${it.isNew ? "is-new" : "is-old"}`;
+    li.className = `item ${it.mk === "new" ? "is-new" : it.mk === "old" ? "is-old" : ""}`;
     li.dataset.id = it.id;
     li.tabIndex = 0;
 
@@ -171,10 +261,13 @@
     if (it.t !== it.s && it.t !== "의원" && it.t !== "치과의원") row1.append(tag(it.t));
 
     const meta = document.createElement("div"); meta.className = "meta";
-    const when = document.createElement("span"); when.className = "when"; when.textContent = ago(it.date);
-    const date = document.createElement("span"); date.textContent = fmtDate(it.date);
     const dist = document.createElement("span"); dist.textContent = fmtDist(it.dist);
-    meta.append(when, date, dist);
+    if (it.date) {
+      const when = document.createElement("span"); when.className = "when"; when.textContent = ago(it.date);
+      meta.append(when);
+      if (it.recentOpen) { const date = document.createElement("span"); date.textContent = fmtDate(it.date); meta.append(date); }
+    }
+    meta.append(dist);
 
     const addr = document.createElement("div"); addr.className = "addr"; addr.textContent = it.a;
     li.append(row1, meta, addr);
@@ -197,12 +290,28 @@
     if (el) { el.classList.add("active"); if (scroll) el.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
   }
 
-  function searchAt(pos, fit = true) {
+  async function searchAt(pos, fit = true) {
     center = pos;
-    render();
+    listLimit = LIST_PAGE;
     // 모바일은 아래쪽을 목록이 가리므로 그만큼 여백을 두고 맞춤
     if (fit) mapApi.fitRadius(center, Number(radiusSel.value), isMobile() ? snapHeights()[sheetState] : 0);
+    await render();
   }
+
+  // ---------- 탭 (신규 개원 / 전체 병의원) ----------
+  function setMode(m, { silent = false } = {}) {
+    if (mode === m) return;
+    mode = m;
+    document.body.dataset.mode = m;
+    for (const b of $("mode").children) b.classList.toggle("on", b.dataset.mode === m);
+    sortSel.querySelector('option[value="date"]').textContent = m === "new" ? "최근 개원 순" : "개원일 최신 순";
+    updateFoot();
+    if (!silent) { track(`mode-${m}`, m === "new" ? "신규 개원 탭" : "전체 병의원 탭"); searchAt(center, false); }
+  }
+  $("mode").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-mode]");
+    if (b) setMode(b.dataset.mode);
+  });
 
   // ---------- 필터 ----------
   const chipEls = {};
@@ -235,6 +344,84 @@
     track(`period-${periodMonths}`, `기간 필터 ${periodMonths}개월`);
     render();
   });
+
+  // ---------- 전국 이름 검색 ----------
+  const qEl = $("q");
+  const resEl = $("search-results");
+  let nameIndex = null; // { regions, types, items:[[이름, 지역, 종별, 타일, 순번]] }
+  let nameIndexP = null;
+  const norm = (s) => String(s).toLowerCase().replace(/\s+/g, "");
+  function loadNames() {
+    if (!nameIndexP) {
+      nameIndexP = fetch(`data/names.json?v=${encodeURIComponent(allMeta?.updatedAt || "")}`)
+        .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then((j) => { j.items.forEach((row) => row.push(norm(row[0]))); nameIndex = j; return j; })
+        .catch((e) => { nameIndexP = null; throw e; });
+    }
+    return nameIndexP;
+  }
+  function tileCenter(k) {
+    const [a, b] = k.split("_").map(Number);
+    return { lat: (a + 0.5) * TILE_DEG, lng: (b + 0.5) * TILE_DEG };
+  }
+  function showResults(nodes) { resEl.innerHTML = ""; resEl.append(...nodes); resEl.hidden = !nodes.length; }
+  function msg(text) { const li = document.createElement("li"); li.className = "sr-msg"; li.textContent = text; return li; }
+
+  let qTimer = 0;
+  async function doSearch() {
+    const q = norm(qEl.value);
+    if (q.length < 1) return showResults([]);
+    if (!allMeta?.available) return showResults([msg("전체 병의원 데이터를 준비하고 있어요. 다음 갱신 후 이용할 수 있어요.")]);
+    if (!nameIndex) {
+      showResults([msg("전국 병의원 목록을 불러오는 중…")]);
+      try { await loadNames(); } catch { return showResults([msg("목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.")]); }
+      if (norm(qEl.value) !== q) return;
+    }
+    const base = center || DEFAULT_CENTER;
+    const hits = [];
+    for (const row of nameIndex.items) {
+      const pos = row[5].indexOf(q);
+      if (pos < 0) continue;
+      hits.push({ row, starts: pos === 0 ? 0 : 1, dist: distance(base, tileCenter(row[3])) });
+    }
+    hits.sort((a, b) => a.starts - b.starts || a.dist - b.dist || a.row[0].length - b.row[0].length);
+    const nodes = hits.slice(0, 30).map(({ row }) => {
+      const [n, ri, ti, k, i] = row;
+      const li = document.createElement("li");
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = "sr-item";
+      const nm = document.createElement("span"); nm.className = "sr-name"; nm.textContent = n;
+      const sub = document.createElement("span"); sub.className = "sr-sub";
+      sub.textContent = `${nameIndex.types[ti]} · ${nameIndex.regions[ri]}`;
+      btn.append(nm, sub);
+      btn.onclick = () => pickResult(k, i);
+      li.append(btn);
+      return li;
+    });
+    if (!nodes.length) nodes.push(msg("검색 결과가 없어요."));
+    else if (hits.length > 30) nodes.push(msg(`외 ${hits.length - 30}곳 · 더 자세히 입력해 보세요`));
+    showResults(nodes);
+  }
+  async function pickResult(k, i) {
+    track("search-select", "이름 검색 결과 선택");
+    showResults([]);
+    qEl.blur();
+    const list = await loadTile(k);
+    const it = list[i];
+    if (!it) return;
+    setMode("all", { silent: true });
+    if (isMobile()) setSheet("peek");
+    await searchAt({ lat: it.y, lng: it.x });
+    mapApi.focus(it.id);
+    highlight(it.id, true);
+  }
+  qEl.addEventListener("input", () => { clearTimeout(qTimer); qTimer = setTimeout(doSearch, 150); });
+  qEl.addEventListener("focus", () => { if (allMeta?.available) loadNames().catch(() => {}); if (qEl.value) doSearch(); });
+  qEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") resEl.querySelector(".sr-item")?.click();
+    if (e.key === "Escape") { showResults([]); qEl.blur(); }
+  });
+  document.addEventListener("click", (e) => { if (!e.target.closest(".search")) showResults([]); });
 
   // ---------- 모바일 목록 시트 (끌어서 올리고 내리기) ----------
   const sheet = $("sheet");
@@ -280,7 +467,7 @@
   if (isMobile()) setSheet("half");
 
   // ---------- 위치 ----------
-  function showNotice(msg) { noticeEl.textContent = msg; noticeEl.hidden = !msg; }
+  function showNotice(msgText) { noticeEl.textContent = msgText; noticeEl.hidden = !msgText; }
 
   function locate() {
     if (!("geolocation" in navigator)) {
@@ -311,28 +498,31 @@
     searchAt(mapApi.getCenter());
   });
   radiusSel.addEventListener("change", () => { track(`radius-${radiusSel.value / 1000}km`, `반경 ${radiusSel.value / 1000}km`); searchAt(center); });
-  sortSel.addEventListener("change", render);
+  sortSel.addEventListener("change", () => { listLimit = LIST_PAGE; render(); });
+
+  function updateFoot() {
+    if (!recentJson) return;
+    const upd = new Date(recentJson.updatedAt);
+    $("foot").textContent =
+      `${recentJson.sample ? "※ 화면 확인용 샘플 데이터입니다. " : ""}` +
+      `출처: 건강보험심사평가원 병원정보서비스 · 데이터 갱신 ${fmtDate(upd)} · ` +
+      (mode === "new" ? "개설일자 기준이며 실제 개원일·이전 개원 여부와 다를 수 있습니다. " : "진료과는 기관 이름 기준으로 분류되어 실제와 다를 수 있습니다. ") +
+      "한방병원·한의원·약국은 제외됩니다.";
+  }
 
   // ---------- 데이터 + 지도 로딩 ----------
-  const dataP = fetch("data/clinics.json", { cache: "no-cache" })
-    .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  const getJson = (u) => fetch(u, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  const metaP = getJson("data/all-meta.json").catch(() => ({ available: false }));
+  document.body.dataset.mode = mode;
 
-  Promise.all([dataP, initMap()])
-    .then(([json, api]) => {
+  Promise.all([getJson("data/clinics.json"), metaP, initMap()])
+    .then(([json, meta, api]) => {
       mapApi = api;
+      allMeta = meta;
+      recentJson = json;
       document.body.dataset.map = api.name;
-      data = json.items
-        .map((it) => {
-          const date = parseYmd(it.d);
-          const { g, s } = classify(it.n, it.t);
-          return { ...it, date, isNew: date >= NEW_CUTOFF, g, s, color: GROUP_BY_ID[g].color };
-        })
-        .filter((it) => it.date >= SHOW_CUTOFF && it.date <= today);
-      const upd = new Date(json.updatedAt);
-      $("foot").textContent =
-        `${json.sample ? "※ 화면 확인용 샘플 데이터입니다. " : ""}` +
-        `출처: 건강보험심사평가원 병원정보서비스 · 데이터 갱신 ${fmtDate(upd)} · ` +
-        `개설일자 기준이며 실제 개원일·이전 개원 여부와 다를 수 있습니다. 한방병원·한의원은 제외됩니다.`;
+      recent = json.items.map(prepare).filter((it) => it.date && it.date >= SHOW_CUTOFF && it.date <= today);
+      updateFoot();
       locate();
     })
     .catch((e) => { console.error(e); summaryEl.textContent = "데이터를 불러오지 못했어요. 잠시 후 다시 시도해 주세요."; });

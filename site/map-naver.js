@@ -80,9 +80,10 @@ window.MapProviders.naver = function createNaverMap(el, opts) {
         markers = new Map();
         for (const it of items) {
           const dot = document.createElement("div");
-          dot.className = `kdot ${it.isNew ? "new" : "old"}`;
+          const mk = it.mk || (it.isNew ? "new" : "old");
+          dot.className = `kdot ${mk}`;
           dot.style.setProperty("--c", it.color);
-          const size = it.isNew ? 18 : 13;
+          const size = mk === "new" ? 18 : mk === "old" ? 13 : 12;
           const marker = new N.Marker({
             map, position: LL({ lat: it.y, lng: it.x }), title: it.n,
             icon: { content: dot, anchor: new N.Point(size / 2, size / 2) },

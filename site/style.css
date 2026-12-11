@@ -29,6 +29,32 @@ button, select { font: inherit; }
 .controls label { font-size: 13px; color: var(--sub); display: flex; align-items: center; gap: 6px; }
 .controls select { border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; background: #fff; color: var(--ink); }
 
+/* 탭 + 검색 */
+.toolbar {
+  flex: none; display: flex; align-items: center; gap: 10px;
+  padding: 0 16px 8px; background: #fff; position: relative; z-index: 1001;
+}
+.seg.mode button { padding: 6px 14px; font-size: 14px; }
+.search { position: relative; flex: 1; max-width: 420px; }
+.search input {
+  width: 100%; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px;
+  font: inherit; font-size: 14px; background: #f8f9fa; color: var(--ink); outline: none;
+}
+.search input:focus { background: #fff; border-color: #adb5bd; }
+.search-results {
+  position: absolute; top: calc(100% + 4px); left: 0; right: 0; margin: 0; padding: 4px 0; list-style: none;
+  background: #fff; border-radius: 10px; box-shadow: 0 6px 24px rgba(0,0,0,.18); max-height: 60vh; overflow-y: auto;
+}
+.sr-item { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; border: 0; background: none; padding: 9px 14px; cursor: pointer; text-align: left; font: inherit; }
+.sr-item:hover, .sr-item:focus { background: #f1f3f5; outline: none; }
+.sr-name { font-size: 14px; font-weight: 600; color: var(--ink); }
+.sr-sub { font-size: 12px; color: var(--sub); }
+.sr-msg { padding: 10px 14px; font-size: 13px; color: var(--sub); }
+
+/* 전체 탭에서는 기간 필터 숨김 */
+body[data-mode="all"] #period { display: none; }
+body[data-mode="new"] .lg-all, body[data-mode="all"] .lg-new { display: none; }
+
 /* 필터 바 */
 .filters {
   flex: none; display: flex; align-items: center; gap: 10px;
@@ -106,6 +132,7 @@ button, select { font: inherit; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; background: #495057; }
 .dot.new { border: 2px solid #fff; box-shadow: 0 0 0 1px #495057; }
 .dot.old { opacity: .4; }
+.dot.normal { width: 8px; height: 8px; }
 
 .me-dot {
   width: 16px; height: 16px; border-radius: 50%;
@@ -133,6 +160,7 @@ button, select { font: inherit; }
 .item.is-old .name { font-weight: 600; }
 .divider { padding: 14px 16px 6px; font-size: 12px; font-weight: 700; color: var(--sub); border-top: 1px solid var(--line); background: var(--bg); }
 
+.more { display: block; width: calc(100% - 32px); margin: 12px 16px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font: inherit; font-size: 14px; color: var(--ink); cursor: pointer; }
 .empty { padding: 32px 16px; text-align: center; color: var(--sub); font-size: 14px; line-height: 1.6; }
 .foot { padding: 12px 16px 24px; font-size: 11px; color: #98a2b3; line-height: 1.6; border-top: 1px solid var(--line); }
 
@@ -146,6 +174,7 @@ button, select { font: inherit; }
 .kdot { border-radius: 50%; cursor: pointer; background: var(--c); }
 .kdot.new { width: 18px; height: 18px; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
 .kdot.old { width: 13px; height: 13px; opacity: .45; border: 1px solid #fff; }
+.kdot.normal { width: 12px; height: 12px; border: 1.5px solid #fff; box-shadow: 0 0 2px rgba(0,0,0,.35); }
 .kpop {
   position: relative; margin-bottom: 14px; width: 250px; padding: 12px 14px;
   background: #fff; border-radius: 10px; box-shadow: 0 3px 14px rgba(0,0,0,.25);
@@ -164,4 +193,8 @@ button, select { font: inherit; }
   .controls .lbl { display: none; }
   .controls select { padding: 5px 4px; font-size: 13px; }
   .filters { padding: 6px 12px 8px; }
+  .toolbar { padding: 0 12px 6px; gap: 8px; }
+  .seg.mode button { padding: 6px 10px; font-size: 13px; }
+  .search { max-width: none; }
+  .search input { font-size: 16px; padding: 7px 10px; } /* 16px 미만이면 아이폰이 확대함 */
 }

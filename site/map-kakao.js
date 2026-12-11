@@ -70,7 +70,7 @@ window.MapProviders.kakao = function createKakaoMap(el, opts) {
         overlays = new Map();
         for (const it of items) {
           const dot = document.createElement("div");
-          dot.className = `kdot ${it.isNew ? "new" : "old"}`;
+          dot.className = `kdot ${it.mk || (it.isNew ? "new" : "old")}`;
           dot.style.setProperty("--c", it.color);
           dot.title = it.n;
           dot.addEventListener("click", (e) => { e.stopPropagation(); openPopup(it); onClick(it.id); });

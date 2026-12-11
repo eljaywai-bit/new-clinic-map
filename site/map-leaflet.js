@@ -18,6 +18,7 @@ window.MapProviders.leaflet = function createLeafletMap(el, opts) {
     interactive: false, keyboard: false,
   });
   const styleNew = (c) => ({ radius: 9, color: "#fff", weight: 2, fillColor: c, fillOpacity: 1 });
+  const styleNormal = (c) => ({ radius: 6, color: "#fff", weight: 1.5, fillColor: c, fillOpacity: 1 });
   const styleOld = (c) => ({ radius: 6.5, color: "#fff", weight: 1, opacity: 0.6, fillColor: c, fillOpacity: 0.45 });
   let markers = new Map();
 
@@ -32,7 +33,7 @@ window.MapProviders.leaflet = function createLeafletMap(el, opts) {
     setMarkers(items, onClick) {
       oldLayer.clearLayers(); newLayer.clearLayers(); markers = new Map();
       for (const it of items) {
-        const m = L.circleMarker([it.y, it.x], it.isNew ? styleNew(it.color) : styleOld(it.color))
+        const m = L.circleMarker([it.y, it.x], it.mk === "normal" ? styleNormal(it.color) : it.isNew ? styleNew(it.color) : styleOld(it.color))
           .bindPopup(() => opts.popupContent(it), { maxWidth: 260 })
           .on("click", () => onClick(it.id));
         (it.isNew ? newLayer : oldLayer).addLayer(m);

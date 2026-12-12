@@ -24,7 +24,12 @@ window.MapProviders.leaflet = function createLeafletMap(el, opts) {
 
   return Promise.resolve({
     name: "leaflet",
-    getCenter() { const c = map.getCenter(); return { lat: c.lat, lng: c.lng }; },
+    // padBottom: 아래쪽이 목록에 가려진 높이(px) → 보이는 부분의 가운데를 돌려줌
+    getCenter(padBottom = 0) {
+      const s = map.getSize();
+      const c = map.containerPointToLatLng([s.x / 2, Math.max(0, s.y - padBottom) / 2]);
+      return { lat: c.lat, lng: c.lng };
+    },
     setRadius(center, radius) { circle.setLatLng([center.lat, center.lng]).setRadius(radius); },
     fitRadius(center, radius, padBottom = 0) {
       circle.setLatLng([center.lat, center.lng]).setRadius(radius); // 원을 먼저 옮겨야 새 위치로 맞춰짐

@@ -53,7 +53,16 @@ window.MapProviders.kakao = function createKakaoMap(el, opts) {
 
     return {
       name: "kakao",
-      getCenter() { const c = map.getCenter(); return { lat: c.getLat(), lng: c.getLng() }; },
+      // padBottom: 아래쪽이 목록에 가려진 높이(px) → 보이는 부분의 가운데를 돌려줌
+      getCenter(padBottom = 0) {
+        const c = map.getCenter();
+        const h = el.clientHeight;
+        if (!padBottom || !h) return { lat: c.getLat(), lng: c.getLng() };
+        const b = map.getBounds();
+        const n = b.getNorthEast().getLat(), s = b.getSouthWest().getLat();
+        const y = Math.max(0, h - padBottom) / 2;
+        return { lat: n - ((n - s) * y) / h, lng: c.getLng() };
+      },
       setRadius(center, radius) { circle.setPosition(LL(center)); circle.setRadius(radius); },
       fitRadius(center, radius, padBottom = 0) {
         const dLat = radius / 111320;

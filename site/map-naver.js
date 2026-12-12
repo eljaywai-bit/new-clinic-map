@@ -68,7 +68,16 @@ window.MapProviders.naver = function createNaverMap(el, opts) {
     return {
       _map: map,
       name: "naver",
-      getCenter() { const c = map.getCenter(); return { lat: c.lat(), lng: c.lng() }; },
+      // padBottom: 아래쪽이 목록에 가려진 높이(px) → 보이는 부분의 가운데를 돌려줌
+      getCenter(padBottom = 0) {
+        const c = map.getCenter();
+        const h = box.clientHeight;
+        if (!padBottom || !h || !map.getBounds) return { lat: c.lat(), lng: c.lng() };
+        const b = map.getBounds(); // 화면 위끝~아래끝 위도를 비율로 나눠 계산
+        const n = b.getMax().lat(), s = b.getMin().lat();
+        const y = Math.max(0, h - padBottom) / 2;
+        return { lat: n - ((n - s) * y) / h, lng: c.lng() };
+      },
       setRadius(center, radius) { circle.setCenter(LL(center)); circle.setRadius(radius); },
       fitRadius(center, radius, padBottom = 0) {
         circle.setCenter(LL(center)); circle.setRadius(radius); // 원을 먼저 옮겨야 새 위치로 맞춰짐

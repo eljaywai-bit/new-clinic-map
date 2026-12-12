@@ -568,7 +568,8 @@
   $("btn-me").addEventListener("click", locate);
   $("btn-here").addEventListener("click", () => {
     track("search-here", "이 지역에서 찾기");
-    searchAt(mapApi.getCenter());
+    // 휴대폰은 아래 목록이 지도를 덮으므로, 보이는 지도 부분의 가운데를 기준으로
+    searchAt(mapApi.getCenter(isMobile() ? snapHeights()[sheetState] : 0));
   });
   radiusSel.addEventListener("change", () => {
     radiusPick[mode] = Number(radiusSel.value);

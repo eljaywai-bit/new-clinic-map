@@ -10,6 +10,18 @@
 
   const $ = (id) => document.getElementById(id);
   const radiusSel = $("radius");
+  // 탭별 반경 선택지와 기본값 (첫 번째가 아니라 default 가 기본)
+  const RADII = {
+    new: { list: [1000, 3000, 5000, 10000], def: 1000 },
+    all: { list: [500, 1000, 5000, 10000], def: 500 },
+  };
+  const radiusPick = { new: RADII.new.def, all: RADII.all.def }; // 탭별로 마지막 선택 기억
+  const fmtR = (r) => (r < 1000 ? `${r}m` : `${r / 1000}km`);
+  function fillRadius(m) {
+    radiusSel.innerHTML = "";
+    for (const r of RADII[m].list) radiusSel.append(new Option(fmtR(r), r, false, r === radiusPick[m]));
+  }
+  fillRadius("new");
   const sortSel = $("sort");
   const listEl = $("list");
   const summaryEl = $("summary");
@@ -245,10 +257,10 @@
     const label = center === myPos ? "내 위치" : "선택한 지역";
     const freshCount = near.filter((i) => i.isNew).length;
     if (mode === "new") {
-      summaryEl.append(`${label} ${radius / 1000}km · ${periodMonths}개월 이내 `, strong(`${near.length}곳`),
+      summaryEl.append(`${label} ${fmtR(radius)} · ${periodMonths}개월 이내 `, strong(`${near.length}곳`),
         ` (신규 `, strong(`${freshCount}`, "n"), `)`);
     } else {
-      summaryEl.append(`${label} ${radius / 1000}km · 병의원 `, strong(`${near.length}곳`),
+      summaryEl.append(`${label} ${fmtR(radius)} · 병의원 `, strong(`${near.length}곳`),
         ` (최근 3개월 개원 `, strong(`${freshCount}`, "n"), `)`);
       if (near.length > MAX_MARKERS) summaryEl.append(` · 지도에는 가까운 ${MAX_MARKERS}곳`);
     }
@@ -361,11 +373,13 @@
   function setMode(m, { silent = false } = {}) {
     if (mode === m) return;
     mode = m;
+    const prevR = Number(radiusSel.value);
+    fillRadius(m); // 탭마다 반경 선택지·기본값이 다름
     document.body.dataset.mode = m;
     for (const b of $("mode").children) b.classList.toggle("on", b.dataset.mode === m);
     sortSel.querySelector('option[value="date"]').textContent = m === "new" ? "최근 개원 순" : "개원일 최신 순";
     updateFoot();
-    if (!silent) { track(`mode-${m}`, m === "new" ? "신규 개원 탭" : "전체 병의원 탭"); searchAt(center, false); }
+    if (!silent) { track(`mode-${m}`, m === "new" ? "신규 개원 탭" : "전체 병의원 탭"); searchAt(center, Number(radiusSel.value) !== prevR); }
   }
   $("mode").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-mode]");
@@ -556,7 +570,11 @@
     track("search-here", "이 지역에서 찾기");
     searchAt(mapApi.getCenter());
   });
-  radiusSel.addEventListener("change", () => { track(`radius-${radiusSel.value / 1000}km`, `반경 ${radiusSel.value / 1000}km`); searchAt(center); });
+  radiusSel.addEventListener("change", () => {
+    radiusPick[mode] = Number(radiusSel.value);
+    track(`radius-${fmtR(radiusPick[mode])}`, `반경 ${fmtR(radiusPick[mode])}`);
+    searchAt(center);
+  });
   sortSel.addEventListener("change", () => { listLimit = LIST_PAGE; render(); });
 
   function updateFoot() {
